@@ -144,6 +144,8 @@ session.steerQueuedMessage(photoId, photo.id);
 await until(() => !session.isRunning(photoId));
 assert.match(session.getState(photoId).error, /图片/);
 assert.deepEqual(pending(photoId).map(p => [p.id, p.imageCount]), [[photo.id, 1]]);
+assert.ok(!(await messages(photoId)).some(t => /本轮出错中断/.test(t)), "前置图片能力拦截不向对话历史写入孤立的错误回复");
+assert.notEqual((await store.getThread(photoId)).lastTurnStatus, "failed", "前置拦截不污染已完成会话的轮次状态");
 const beforePhotoSend = requests.length;
 config.setActiveModelProfileId(withImages.id);
 session.steerQueuedMessage(photoId, photo.id);

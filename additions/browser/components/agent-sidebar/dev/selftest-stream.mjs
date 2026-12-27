@@ -74,5 +74,27 @@ let crlfServed = false;
 const res3 = await c._readStream({ body: { getReader() { return { read() { if (!crlfServed) { crlfServed = true; return Promise.resolve({ done: false, value: crlf }); } return Promise.resolve({ done: true }); } }; } } }, () => {});
 ok(res3.content === "ab" && res3.finishReason === "stop", "CRLF 行尾与无换行的末行都解析");
 
+// Gemini OpenAI 兼容端点的流式 thought_signature 保留与跨厂商自动剥离
+const geminiSse = new TextEncoder().encode(
+  [
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_g1","function":{"name":"page_eval","arguments":"{\\"code\\":\\"1+1\\"}"},"extra_content":{"google":{"thought_signature":"sig_abc123"}}}]}}]}',
+    'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+    "data: [DONE]",
+  ].join("\n") + "\n"
+);
+let gServed = false;
+const resG = await c._readStream({ body: { getReader() { return { read() { if (!gServed) { gServed = true; return Promise.resolve({ done: false, value: geminiSse }); } return Promise.resolve({ done: true }); } }; } } }, () => {});
+ok(resG.toolCalls[0]?.extra_content?.google?.thought_signature === "sig_abc123", "流式解析保留 Gemini OpenAI 兼容端点的 thought_signature");
+const historyWithSig = [
+  { role: "user", content: "hi" },
+  { role: "assistant", content: "", tool_calls: resG.toolCalls },
+  { role: "tool", tool_call_id: "call_g1", content: "2" },
+];
+const geminiOpenAi = new LlmClient({ baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", chatPath: "/chat/completions", apiKey: "k", model: "gemini-4-carbon" });
+const geminiBody = JSON.parse(geminiOpenAi.buildRequest(historyWithSig).init.body);
+ok(geminiBody.messages[1].tool_calls[0]?.extra_content?.google?.thought_signature === "sig_abc123", "Gemini 模型请求原样回传 extra_content.google.thought_signature");
+const nonGeminiBody = JSON.parse(c.buildRequest(historyWithSig).init.body);
+ok(!("extra_content" in nonGeminiBody.messages[1].tool_calls[0]) && resG.toolCalls[0].extra_content.google.thought_signature === "sig_abc123", "切换到非 Gemini 模型时自动剥离 extra_content 且不改动原消息对象");
+
 console.log(`\n流式解析自测：${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

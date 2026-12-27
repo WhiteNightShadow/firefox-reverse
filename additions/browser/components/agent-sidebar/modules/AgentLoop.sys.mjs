@@ -34,11 +34,11 @@ const MAX_AUTO_CONTINUE = 3;
 // 在本 Agent 毛病多」的主因：强模型(大窗口)被按小窗口(64k)的保守值过早压缩 + 狠截工具结果 →
 // 反复丢状态、重读重搜 = 空转。仅靠模型名启发式分档（判不准就落默认档，绝不超窗）。
 // 自定义端点跑 Opus 时模型名含 "opus" → XL 档。
-function modelBudget(model) {
+export function modelBudget(model) {
   const m = String(model || "").toLowerCase();
-  // XL：百万级上下文 —— opus / gemini-1.5,2 / **deepseek-v4 全系（官方 API 默认即 1M）** / 任何带 1m 标记的模型。
+  // XL：百万级上下文 —— opus / sonnet-4-6+ / gemini 1.5,2,3,4+ / deepseek-v4 全系 / minimax-m3,m4+ / gpt-4.1 / 任何带 1m 标记的模型。
   // （[1m] 这类标记仍兜底识别；LlmClient 发请求时会把标记剥掉，API 收到的是纯净模型名。）
-  if (/opus|gemini-(1\.5|2|exp)|deepseek-v[4-9]|(\[|[-_/])1m(\]|[-_/]|$)|1000k|1000000/.test(m)) {
+  if (/opus|sonnet-4-[6-9]|gemini-([2-9]|1\.5|exp)|deepseek-v[4-9]|minimax-m[3-9]|gpt-4\.1|(\[|[-_/])1m(\]|[-_/]|$)|1000k|1000000/.test(m)) {
     return { compactAt: 800000, maxChars: 1000000, resultCap: 150000 };
   }
   // 默认 ~200k 上下文（claude / glm·智谱 / 不带标记的 deepseek / gpt / 未知）——比原 14万 大幅放开、

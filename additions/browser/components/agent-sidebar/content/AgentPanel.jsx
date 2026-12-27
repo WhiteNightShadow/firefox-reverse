@@ -98,6 +98,13 @@ const ICONS = {
   queued: <svg {...svgProps} aria-hidden="true"><path d="M4 4v9a3 3 0 0 0 3 3h13m-4-4 4 4-4 4M9 5h7M9 9h4" /></svg>,
   steer: <svg {...svgProps} aria-hidden="true"><path d="M4 6v3a4 4 0 0 0 4 4h12m-5-5 5 5-5 5" /></svg>,
   trash: <svg {...svgProps} aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6" /></svg>,
+  image: (
+    <svg {...svgProps} aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="m21 15-4.5-4.5L7 20" />
+    </svg>
+  ),
   gear: (
     <svg {...svgProps}>
       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
@@ -468,6 +475,7 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
   const [filesOpen, setFilesOpen] = useState(false);
   const listRef = useRef(null);
   const inputRef = useRef(null);
+  const fileInputRef = useRef(null);
   const atBottomRef = useRef(true); // 用户是否贴在底部（贴底才自动跟随最新回复；手动上滑则不打扰）
   const autoApproveRef = useRef(false); // 本回合内「总是允许」后续工具调用
   const abortRef = useRef(null); // 本回合 AbortController（「停止」按钮中断自主执行）
@@ -554,6 +562,9 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
     try {
       store.setActiveModelProfileId(id);
       setActiveProfileId(id);
+      if (error && /图片/.test(error) && imageSupportNow().supported !== false) {
+        setError(null);
+      }
     } catch (e) {
       setError("切换模型失败：" + (e?.message || e));
       refreshModels();
@@ -1188,6 +1199,14 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
       return;
     }
     void addImageFiles(files);
+  }
+
+  function onPickImages(e) {
+    const picked = Array.from((e.target && e.target.files) || []);
+    e.target.value = "";
+    if (picked.length) {
+      void addImageFiles(picked);
+    }
   }
 
   // 卸载时释放待发送图片的 blob: URL
@@ -1944,7 +1963,9 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
             {pendingMessages.map(({ id, text, imageCount, steering }) => (
               <li key={id}>
                 {ICONS.queued}
-                <span className="agent-queue__text" title={text}>{text}{imageCount > 0 && ` [${imageCount} 张图片]`}</span>
+                <span className="agent-queue__text" title={text || (imageCount > 0 ? `${imageCount} 张图片` : "")}>
+                  {text ? (imageCount > 0 ? `${text} [${imageCount} 张图片]` : text) : (imageCount > 0 ? `[${imageCount} 张图片]` : "")}
+                </span>
                 <button type="button" disabled={spectating || steering} onClick={() => actOnQueuedMessage(id, true)}
                   title={steering ? "正在等待当前步骤收尾并转向" : busy ? "立即用这条消息引导当前回复" : "发送这条消息并继续队列"}>
                   {ICONS.steer}{steering ? "引导中…" : busy ? "引导" : "发送"}
@@ -2002,14 +2023,36 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
               onPaste={onPaste}
               rows={2}
             />
-            {modelProfiles.length > 0 && (
-              <select className="agent-panel__model" aria-label="切换已保存的模型" title="选择下一条回复使用的模型"
-                value={activeProfileId} onFocus={refreshModels} onChange={event => switchModel(event.target.value)}>
-                {modelProfiles.map(p => (
-                  <option key={p.id} value={p.id}>{p.name}{p.model && p.model !== p.name ? ` · ${p.model}` : ""}</option>
-                ))}
-              </select>
-            )}
+            <div className="agent-panel__input-tools">
+              <input
+                ref={fileInputRef}
+                className="agent-panel__file-input"
+                type="file"
+                accept="image/*"
+                multiple
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={onPickImages}
+              />
+              <button
+                type="button"
+                className="agent-panel__attach-btn"
+                disabled={spectating || savingHistory || attachments.length >= MAX_IMAGES_PER_MESSAGE}
+                onClick={() => fileInputRef.current?.click()}
+                title={attachments.length >= MAX_IMAGES_PER_MESSAGE ? `一条消息最多带 ${MAX_IMAGES_PER_MESSAGE} 张图片` : "选择本地图片（也可直接粘贴或拖入图片）"}
+                aria-label="添加图片"
+              >
+                {ICONS.image}
+              </button>
+              {modelProfiles.length > 0 && (
+                <select className="agent-panel__model" aria-label="切换已保存的模型" title="选择下一条回复使用的模型"
+                  value={activeProfileId} onFocus={refreshModels} onChange={event => switchModel(event.target.value)}>
+                  {modelProfiles.map(p => (
+                    <option key={p.id} value={p.id}>{p.name}{p.model && p.model !== p.name ? ` · ${p.model}` : ""}</option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
           {busy && (
             <button type="button" className="agent-panel__stop" disabled={spectating} onClick={stopRun} title="停止当前回复">

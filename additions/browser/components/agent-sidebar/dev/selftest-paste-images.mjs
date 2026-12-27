@@ -147,6 +147,13 @@ try {
   ok(ev.defaultPrevented && thumbs().length === 2, "浏览器「复制图片」（文字只是图片地址）：贴图片，不贴地址");
   ev = await paste({ files: [file("Screen Shot 2026-11-11 at 10.00.00.png", "image/png", 2000, 3)], text: "Screen Shot 2026-11-11 at 10.00.00.png" });
   ok(ev.defaultPrevented && thumbs().length === 3, "文字只是图片文件名：贴图片");
+  ev = await paste({
+    files: [file("multi-1.png", "image/png", 2000, 4), file("multi-2.jpg", "image/jpeg", 2000, 5)],
+    text: "/Users/test/Desktop/multi-1.png\n/Users/test/Desktop/multi-2.jpg",
+  });
+  ok(ev.defaultPrevented && thumbs().length === 5, "访达/资源管理器一次复制多张图片（多行路径）：贴图片，不贴文件名");
+  await click(document.querySelector(".agent-attach__remove"));
+  await click(document.querySelector(".agent-attach__remove"));
   ok(/没认出当前模型（MiniMax-M3）能不能看图，会照常发送/.test(noteText()), "认不出的模型：提示会照常发送、出错再改设置");
 
   console.log("[2] 删除、上限、处理失败");
@@ -170,6 +177,16 @@ try {
   ok(ev.defaultPrevented && composer.classList.contains("is-dragover"), "拖着文件经过：可以放下，输入区描虚线框");
   ev = await fire(composer, "drop", { dataTransfer: dropData([file("drag.png", "image/png", 2000, 30)]) });
   ok(ev.defaultPrevented && thumbs().length === 1 && !composer.classList.contains("is-dragover"), "放下图片：加进待发送");
+  ev = await fire(composer, "drop", { dataTransfer: dropData([file("no-mime.webp", "", 2000, 31)]) });
+  ok(ev.defaultPrevented && thumbs().length === 2, "系统未给 MIME 的图片文件按扩展名识别并加入");
+  const attachBtn = document.querySelector(".agent-panel__attach-btn");
+  const fileInput = document.querySelector(".agent-panel__file-input");
+  ok(!!attachBtn && !!fileInput, "输入框工具栏提供本地图片选择按钮");
+  Object.defineProperty(fileInput, "files", { configurable: true, value: [file("picked.png", "image/png", 2000, 32)] });
+  await fire(fileInput, "change");
+  ok(thumbs().length === 3, "通过本地文件选择器选图：加进待发送");
+  await click(document.querySelector(".agent-attach__remove"));
+  await click(document.querySelector(".agent-attach__remove"));
   ev = await fire(composer, "drop", { dataTransfer: dropData([{ name: "notes.txt", type: "text/plain", size: 10 }]) });
   ok(ev.defaultPrevented && thumbs().length === 1 && /只能拖入图片文件/.test(noteText()), "拖进不是图片的文件：提示只能拖图片");
   ev = await fire(composer, "drop", { dataTransfer: { items: [], files: [], types: ["text/plain"], getData: () => "x" } });

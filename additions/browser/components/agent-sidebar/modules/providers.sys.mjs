@@ -21,7 +21,10 @@ import { normalizeReasoningEffort } from "./ReasoningEffort.sys.mjs";
  *  首项为默认。如需别的版本，设置里仍可「手动输入」。 */
 export const ANTHROPIC_MODELS = [
   "claude-opus-4-7",
+  "claude-sonnet-4-6",
+  "claude-opus-4-6",
   "claude-opus-4-5",
+  "claude-sonnet-4-5",
   "claude-opus-4-1-20250805",
   "claude-opus-4-20250514",
   "claude-sonnet-4-20250514",
@@ -42,7 +45,7 @@ export const BUILTIN_PROVIDERS = Object.freeze({
     baseUrl: "https://api.deepseek.com",
     chatPath: "/v1/chat/completions",
     defaultModel: "deepseek-v4-flash",
-    models: ["deepseek-v4-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"],
+    models: ["deepseek-v4-flash", "deepseek-v4-pro", "deepseek-v4-flash-vision-exp", "deepseek-chat", "deepseek-reasoner"],
   },
   // 智谱 GLM（z.ai / bigmodel，OpenAI 协议；端点是 /api/paas/v4，**不是** /v1）。
   // glm-5.1 = 推理 + 工具调用（已验证 function calling 可用，能驱动 Agent）；带 reasoning_content。
@@ -53,7 +56,7 @@ export const BUILTIN_PROVIDERS = Object.freeze({
     baseUrl: "https://open.bigmodel.cn/api/paas/v4",
     chatPath: "/chat/completions",
     defaultModel: "glm-5.1",
-    models: ["glm-5.1", "glm-5", "glm-5-turbo", "glm-4.7", "glm-4.6", "glm-4.5-air"],
+    models: ["glm-5.1", "glm-5", "glm-5-turbo", "glm-4.6v", "glm-4.7", "glm-4.6", "glm-4.5-air"],
   },
   // Kimi（Moonshot AI，OpenAI 协议）。kimi-k2.6 = 最新旗舰：1T MoE 多模态 agentic 模型、256k 上下文、
   // 强工具调用 + 长程代码（适合驱动本 Agent）。★旧 kimi-k2-*(0711/turbo) 系列 2026-05-25 已下线 → 用 kimi-k2.6。
@@ -75,7 +78,7 @@ export const BUILTIN_PROVIDERS = Object.freeze({
     baseUrl: "https://api.minimaxi.com",
     chatPath: "/v1/chat/completions",
     defaultModel: "MiniMax-M3",
-    models: ["MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.5", "MiniMax-M2.1", "MiniMax-M2"],
+    models: ["MiniMax-M4", "MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.5", "MiniMax-M2.1", "MiniMax-M2"],
   },
   // 通义千问（阿里 DashScope，OpenAI 兼容；端点是 /compatible-mode/v1，不是 /v1）。qwen3-max = 最新旗舰
   // （强工具调用，适合驱动 Agent）；qwen-plus 均衡、qwen-turbo / qwen3.5-flash 更快更省。API key 直接作 Bearer。
@@ -86,7 +89,7 @@ export const BUILTIN_PROVIDERS = Object.freeze({
     baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
     chatPath: "/chat/completions",
     defaultModel: "qwen3-max",
-    models: ["qwen3-max", "qwen-max-latest", "qwen-plus", "qwen-turbo", "qwen3.5-flash"],
+    models: ["qwen3-max", "qwen3.5-flash", "qwen3-vl-plus", "qwen-max-latest", "qwen-plus", "qwen-turbo"],
   },
   // 自定义端点：URL/token/协议/模型全部在设置里填；支持 OpenAI Chat/Responses、Anthropic Messages 与 Gemini GenerateContent。
   // 视觉模型(gpt-4o 等)也通过自定义端点配置（OpenAI 协议 + 视觉模型名）。
@@ -245,11 +248,11 @@ const IMAGE_RULES = [
   [/(^|[./:_-])claude-(2|instant)/, false], // Bedrock 的 id 是 us.anthropic.claude-…
   [/(^|[./:_-])claude/, true],
   [/^gemini-(1\.0-pro|pro)$/, false],
-  [/^gemini|^gemma-?3|^learnlm/, true],
+  [/^gemini|^gemma-?[3-9]|^learnlm/, true],
   [/^(gpt-3\.5|gpt-4(-\d{4})?$|gpt-4-32k|gpt-oss)/, false],
   [/^(chatgpt-4o|gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-[5-9]|codex-mini|computer-use)/, true],
   [/^(o[13]-mini|o1-preview)/, false],
-  [/^(o1|o3|o4-mini)([-.]|$)/, true],
+  [/^(o1|o3|o4)([-.]|$)/, true],
   [/^grok-(4|[2-9]-vision|vision)/, true],
   [/^grok/, false],
   [/^(llama-?4|pixtral|mistral-(medium|small)-3|qvq|cogvlm|internvl|minicpm-v|llava)/, true],
@@ -260,6 +263,7 @@ const IMAGE_RULES = [
   [/^(kimi-k2\.\d|kimi-latest|kimi-thinking-preview)/, true], // K2.5 起原生多模态
   [/^(kimi-k2|moonshot-v1-(8k|32k|128k|auto)$)/, false],
   [/^deepseek/, false], // 只有带 vision/vl 标记的（如 deepseek-v4-flash-vision-exp）能看图，前面已经认过
+  [/^minimax-m([4-9]|\d{2})/, true], // MiniMax-M4 起原生图文多模态
   [/^(minimax-m[12]|abab)/, false],
   [/^(doubao-seed-(1\.[6-9]|[2-9])|doubao-1\.5-(vision|thinking-vision))/, true],
 ];

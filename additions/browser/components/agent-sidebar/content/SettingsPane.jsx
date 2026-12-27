@@ -328,7 +328,7 @@ export default function SettingsPane({ store, providers, protocolOptions = [], f
             }}>
               {model && !modelOptions.includes(model) && <option value={model}>{model}（当前）</option>}
               {modelOptions.map(m => <option key={m} value={m}>{m}</option>)}
-              {isCustom && <option value="__manual__">手动输入其它模型…</option>}
+              <option value="__manual__">手动输入其它模型…</option>
             </select>
           ) : (
             <input className="settings-pane__grow" type="text" value={model} placeholder="模型名" onChange={e => { setModel(e.target.value); setStatus(""); }} />

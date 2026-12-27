@@ -254,9 +254,25 @@ export class LlmClient {
     const reasoningEffort = opts.auxiliary && configuredEffort !== "auto" ? "low" : configuredEffort;
 
     if (this.protocol === PROTOCOLS.OPENAI) {
+      const keepExtraContent = /gemini/i.test(model);
+      const openaiMessages = keepExtraContent
+        ? messages
+        : messages.map(m => {
+            if (!m || m.role !== "assistant" || !Array.isArray(m.tool_calls) || !m.tool_calls.some(tc => tc && "extra_content" in tc)) {
+              return m;
+            }
+            return {
+              ...m,
+              tool_calls: m.tool_calls.map(tc => {
+                if (!tc || !("extra_content" in tc)) return tc;
+                const { extra_content, ...rest } = tc; // eslint-disable-line no-unused-vars
+                return rest;
+              }),
+            };
+          });
       const body = {
         model,
-        messages,
+        messages: openaiMessages,
         stream: opts.stream ?? this.request.stream ?? false,
         max_tokens: opts.maxTokens ?? this.request.max_tokens,
       };
@@ -802,6 +818,9 @@ export class LlmClient {
               toolCalls[i].function.arguments += tc.function.arguments;
             }
           }
+          if (tc.extra_content && typeof tc.extra_content === "object") {
+            toolCalls[i].extra_content = mergeExtraContent(toolCalls[i].extra_content, tc.extra_content);
+          }
         }
       }
       if (choice && choice.finish_reason) {
@@ -1016,6 +1035,21 @@ export class LlmClient {
     }
     return { content, reasoningContent: "", toolCalls, finishReason, usage, raw: null };
   }
+}
+
+function mergeExtraContent(base, patch) {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+    return base;
+  }
+  const out = base && typeof base === "object" && !Array.isArray(base) ? { ...base } : {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (v && typeof v === "object" && !Array.isArray(v) && out[k] && typeof out[k] === "object" && !Array.isArray(out[k])) {
+      out[k] = mergeExtraContent(out[k], v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 /**
