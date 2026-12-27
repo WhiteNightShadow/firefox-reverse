@@ -969,27 +969,34 @@ export const agentSession = {
       } // end for(;;) —— 全自动续跑
       await this._finishReply(threadId, s, res, sessionNotice);
     } catch (e) {
+      const preflightBlocked = !!(followUps && appendedFollowUps === 0 && !s.steps.length && !ac.signal.aborted);
       if (followUps && appendedFollowUps < followUps.length) {
         s.queue.unshift(...followUps.slice(appendedFollowUps));
       }
       const guided = s.guidance.length > 0 && ac.signal.aborted;
       s.aborted = !guided && ac.signal.aborted;
-      if (guided) {
-        s.content = interruptedContentFromSteps(s.steps);
-      } else if (s.aborted) {
-        s.content = "（已手动停止）";
-      } else {
+      if (preflightBlocked) {
         const message = e?.message || String(e);
         s.error = message + (e?.body ? "\n— " + String(e.body).slice(0, 600) : "");
-        s.content = "（本轮出错中断：" + message.slice(0, 160) + "）";
-      }
-      if (s.content || (!guided && (s.steps.length || s.aborted))) {
-        await this._persist(threadId, s.content, s.steps);
-      }
-      try {
-        await conversationStore.setThreadTurnStatus(threadId, guided ? "completed" : s.aborted ? "cancelled" : "failed");
-      } catch {
-        /* 状态元数据失败不影响中断收尾 */
+        s.content = "";
+      } else {
+        if (guided) {
+          s.content = interruptedContentFromSteps(s.steps);
+        } else if (s.aborted) {
+          s.content = "（已手动停止）";
+        } else {
+          const message = e?.message || String(e);
+          s.error = message + (e?.body ? "\n— " + String(e.body).slice(0, 600) : "");
+          s.content = "（本轮出错中断：" + message.slice(0, 160) + "）";
+        }
+        if (s.content || (!guided && (s.steps.length || s.aborted))) {
+          await this._persist(threadId, s.content, s.steps);
+        }
+        try {
+          await conversationStore.setThreadTurnStatus(threadId, guided ? "completed" : s.aborted ? "cancelled" : "failed");
+        } catch {
+          /* 状态元数据失败不影响中断收尾 */
+        }
       }
     } finally {
       try {

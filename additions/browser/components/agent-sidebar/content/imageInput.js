@@ -7,7 +7,15 @@ const KEEP_AS_IS = new Set(["image/png", "image/jpeg", "image/webp"]);
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|heic|heif|avif|tiff?)$/i;
 
 function isImageFile(file, item) {
-  return /^image\//i.test((file && file.type) || "") || /^image\//i.test((item && item.type) || "");
+  const fileType = (file && file.type) || "";
+  const itemType = (item && item.type) || "";
+  if (/^image\//i.test(fileType) || /^image\//i.test(itemType)) {
+    return true;
+  }
+  const unknownType =
+    (!fileType || /^application\/octet-stream$/i.test(fileType)) &&
+    (!itemType || /^application\/octet-stream$/i.test(itemType));
+  return unknownType && IMAGE_NAME.test((file && file.name) || "");
 }
 
 /** 剪贴板或拖放数据里的图片文件。firefox 粘贴截图时给的是一个 image/png 文件，复制的文件给的是文件本身。 */
@@ -50,11 +58,19 @@ export function textWinsOverImage(text) {
   if (!s) {
     return false;
   }
-  if (!/\s/.test(s) && /^[a-z][a-z0-9+.-]*:\S+$/i.test(s)) {
-    return false; // 一个链接（http:、data:、file: 等）
-  }
-  if (!/[\r\n]/.test(s) && s.length < 260 && IMAGE_NAME.test(s)) {
-    return false; // 一个图片文件名或路径
+  const lines = s
+    .split(/[\r\n]+/)
+    .map(line => line.trim())
+    .filter(Boolean);
+  if (
+    lines.length > 0 &&
+    lines.every(
+      line =>
+        (!/\s/.test(line) && /^[a-z][a-z0-9+.-]*:\S+$/i.test(line)) ||
+        (!/\t/.test(line) && line.length < 260 && IMAGE_NAME.test(line))
+    )
+  ) {
+    return false; // 单个或多个链接、图片文件名或路径（如访达/资源管理器一次复制多张图片）
   }
   return true;
 }

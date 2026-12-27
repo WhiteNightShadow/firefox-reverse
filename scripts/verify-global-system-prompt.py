@@ -180,7 +180,7 @@ class Browser:
         return self.execute("await settings(); setValue(doc().querySelector('.settings-pane textarea'), input); await sleep(100); doc().querySelector('.settings-pane__actions button').click(); await until(()=>doc().querySelector('.settings-pane__saved')); if(store.getGlobalSystemPrompt()!==input)throw Error('UI save did not reach prefs'); await closeSettings(); await settings(); return doc().querySelector('.settings-pane textarea').value;", value)
 
     def send(self, task):
-        self.execute("await closeSettings(); setValue(doc().querySelector('.agent-panel__input textarea'),input); await sleep(100); const send=doc().querySelector('.agent-panel__input button'); if(send.disabled)throw Error('Send disabled');send.click();return true;", task)
+        self.execute("await closeSettings(); setValue(doc().querySelector('.agent-panel__input textarea'),input); await sleep(100); const send=doc().querySelector('.agent-panel__input > button:not(.agent-panel__stop)'); if(!send||send.disabled)throw Error('Send disabled');send.click();return true;", task)
 
     def settled(self):
         return self.execute("return session.listRunning().length===0 && !doc().querySelector('.agent-panel__stop') && !doc().querySelector('.agent-panel__error');")

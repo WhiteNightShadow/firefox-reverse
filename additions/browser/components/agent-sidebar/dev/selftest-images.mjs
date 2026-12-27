@@ -24,7 +24,7 @@ import { ConfigStore } from "../modules/ConfigStore.sys.mjs";
 import { ConversationStore } from "../modules/ConversationStore.sys.mjs";
 import { buildProjectionInput, messageSize } from "../modules/ContextProjection.sys.mjs";
 import { LlmClient } from "../modules/LlmClient.sys.mjs";
-import { runAgentTurn, createRunState } from "../modules/AgentLoop.sys.mjs";
+import { runAgentTurn, createRunState, modelBudget } from "../modules/AgentLoop.sys.mjs";
 import { ToolRouter } from "../modules/ToolRouter.sys.mjs";
 import { imageInputSupport, isVisionModel, resolveImageInput } from "../modules/providers.sys.mjs";
 import { loadAgentSession } from "./agent-session-harness.mjs";
@@ -55,12 +55,12 @@ const imagePart = chars => ({ type: "image_url", image_url: { url: dataUrl(chars
 
 console.log("[1] 模型能不能看图（按模型名）");
 const table = [
-  ["claude-opus-4-7", true], ["claude-sonnet-4-20250514", true], ["anthropic/claude-sonnet-4.5", true],
+  ["claude-opus-4-7", true], ["claude-sonnet-4-6", true], ["claude-opus-4-6", true], ["claude-sonnet-4-20250514", true], ["anthropic/claude-sonnet-4.5", true],
   ["us.anthropic.claude-3-7-sonnet-20250219-v1:0", true], ["claude-2.1", false], ["claude-instant-1.2", false],
   ["gpt-4o", true], ["gpt-4o-mini", true], ["gpt-4.1-mini", true], ["gpt-5.2", true], ["gpt-5-codex", true],
   ["gpt-4-turbo", true], ["gpt-4", false], ["gpt-3.5-turbo", false], ["gpt-oss-120b", false],
-  ["o1", true], ["o1-preview", false], ["o1-mini", false], ["o3", true], ["o3-mini", false], ["o4-mini", true],
-  ["gemini-2.5-pro", true], ["models/gemini-3-pro-preview", true], ["gemini-pro", false], ["gemma-3-27b-it", true],
+  ["o1", true], ["o1-preview", false], ["o1-mini", false], ["o3", true], ["o3-pro", true], ["o3-mini", false], ["o4", true], ["o4-mini", true],
+  ["gemini-2.5-pro", true], ["gemini-4-carbon", true], ["models/gemini-3-pro-preview", true], ["gemini-pro", false], ["gemma-3-27b-it", true], ["gemma-4-27b", true],
   ["deepseek-v4-flash", false], ["deepseek-v4-pro", false], ["deepseek-chat", false], ["deepseek-reasoner", false],
   ["deepseek-v4-flash-vision-exp", true], ["deepseek-vl2", true],
   ["glm-5.1", false], ["glm-5", false], ["glm-4.6", false], ["glm-4.5-air", false], ["glm-4.5v", true],
@@ -68,7 +68,7 @@ const table = [
   ["kimi-k2.6", true], ["kimi-k2.5", true], ["kimi-latest", true], ["kimi-k2-0711-preview", false],
   ["kimi-k2-turbo-preview", false], ["kimi-k2-thinking", false], ["moonshot-v1-128k", false],
   ["moonshot-v1-8k-vision-preview", true],
-  ["MiniMax-M2.7", false], ["MiniMax-M2", false], ["minimax-vl-01", true], ["MiniMax-M3", null],
+  ["MiniMax-M4", true], ["MiniMax-M2.7", false], ["MiniMax-M2", false], ["minimax-vl-01", true], ["MiniMax-M3", null],
   ["qwen3-max", false], ["qwen-max-latest", false], ["qwen-plus", false], ["qwen-turbo", false],
   ["qwen3-coder-plus", false], ["qwen3-235b-a22b", false], ["qwen3.5-flash", true], ["qwen3.6-plus", true],
   ["qwen-vl-max", true], ["qwen3-vl-plus", true], ["qwen2.5-vl-72b-instruct", true], ["qvq-max", true],
@@ -78,7 +78,8 @@ const table = [
 ];
 const wrong = table.filter(([model, want]) => imageInputSupport(model) !== want);
 ok(!wrong.length, `模型名判断 ${table.length} 条全部符合预期${wrong.length ? "：" + JSON.stringify(wrong.map(([m, w]) => [m, w, imageInputSupport(m)])) : ""}`);
-ok(isVisionModel("claude-opus-4-7") && !isVisionModel("MiniMax-M3") && !isVisionModel("deepseek-v4-flash"), "isVisionModel 只认确定能看图的");
+ok(isVisionModel("claude-opus-4-7") && isVisionModel("MiniMax-M4") && !isVisionModel("MiniMax-M3") && !isVisionModel("deepseek-v4-flash"), "isVisionModel 只认确定能看图的");
+ok(["gemini-4-carbon", "gemini-3.5-flash", "MiniMax-M4", "MiniMax-M3", "claude-sonnet-4-6", "gpt-4.1"].every(m => modelBudget(m).maxChars === 1000000), "1M 上下文新旗舰模型进入 XL 预算档");
 ok(resolveImageInput("auto", "deepseek-v4-flash").supported === false && resolveImageInput("auto", "x").supported === null, "auto 按模型名");
 ok(resolveImageInput("on", "deepseek-v4-flash").supported === true && resolveImageInput("on", "deepseek-v4-flash").auto === false, "on 覆盖模型名判断，auto 字段仍给出判断结果");
 ok(resolveImageInput("off", "gpt-4o").supported === false && resolveImageInput("bogus", "gpt-4o").setting === "auto", "off 覆盖；不认识的设置按 auto");

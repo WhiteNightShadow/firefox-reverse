@@ -972,10 +972,41 @@ body {
   font: inherit;
   line-height: 1.5;
 }
+.agent-panel__input-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 6px 4px;
+}
+.agent-panel__file-input {
+  display: none;
+}
+.agent-panel__input button.agent-panel__attach-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 6px;
+  border-radius: var(--frx-radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--in-content-deemphasized-text, GrayText);
+  font-weight: normal;
+  box-shadow: none;
+}
+.agent-panel__input button.agent-panel__attach-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.agent-panel__input button.agent-panel__attach-btn:hover:not(:disabled) {
+  background: var(--in-content-button-background-hover, rgba(128,128,128,0.18));
+  color: var(--in-content-page-color, FieldText);
+  filter: none;
+  box-shadow: none;
+}
 .agent-panel__model {
-  align-self: flex-end;
-  max-width: min(15rem, calc(100% - 12px));
-  margin: 0 6px 4px;
+  margin-left: auto;
+  max-width: min(15rem, calc(100% - 36px));
   padding: 2px 4px;
   border: 0;
   border-radius: var(--frx-radius-sm);

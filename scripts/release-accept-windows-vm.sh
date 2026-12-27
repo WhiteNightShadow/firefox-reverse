@@ -78,8 +78,9 @@ psq() { printf "'%s'" "${1//\'/\'\'}"; }  # a PowerShell single-quoted string li
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/frx-win-accept.XXXXXX") || die "mktemp failed"
 trap 'rm -rf "$WORK"' EXIT
 echo "=== payload"
-git init -q "$WORK/repo" && git -C "$WORK/repo" fetch -q --depth 1 "file://$REPO" "$COMMIT" && git -C "$WORK/repo" checkout -q FETCH_HEAD \
-  || die "cannot check out $COMMIT from $REPO"
+git init -q "$WORK/repo" && git -C "$WORK/repo" fetch -q --depth 20 "file://$REPO" HEAD && git -C "$WORK/repo" checkout -q FETCH_HEAD \
+  && git -C "$WORK/repo" cat-file -e "$COMMIT^{commit}" 2>/dev/null \
+  || die "cannot check out HEAD (containing $COMMIT) from $REPO"
 cp "$BUNDLE" "$WORK/repo/additions/browser/components/agent-sidebar/content/agent-sidebar.bundle.js"
 # COPYFILE_DISABLE: macOS tar would add ._* AppleDouble files for extended attributes, which git then trips over.
 COPYFILE_DISABLE=1 tar -cf "$WORK/repo.tar" -C "$WORK" repo
