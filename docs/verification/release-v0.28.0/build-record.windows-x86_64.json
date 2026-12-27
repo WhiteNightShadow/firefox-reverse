@@ -1,0 +1,64 @@
+{
+  "target": "windows-x86_64",
+  "version": "0.28.0",
+  "buildId": "20261227151723",
+  "source": {
+    "commit": "6bdae4d270798232a00237b837a4b7794353cdac",
+    "baseline": "cebc55aab4d2661d1f6c2d1526362947ec4016c1",
+    "l10n": "53be390d96a531cf526f5db0fa83c02f12465abb"
+  },
+  "mozconfig": {
+    "file": "configs/mozconfig.windows-x64",
+    "sha256": "60b5e070d0c136e7b84a4d2eb8675e227d72b36a692dd66321c6360e578205b0",
+    "effectiveSha256": "4fe61f713c75d037b049ef4e6ad488997623f8267e20532c5a07c174b833fac2"
+  },
+  "configure": {
+    "target": "x86_64-pc-mingw32",
+    "host": "x86_64-pc-linux-gnu",
+    "options": [
+      "--enable-application=browser",
+      "--target=x86_64-pc-windows-msvc",
+      "MOZBUILD_STATE_PATH=<path>",
+      "--disable-tests",
+      "--enable-release",
+      "--enable-bootstrap=no-update",
+      "--with-redist",
+      "MOZ_SOURCE_REPO=https://github.com/WhiteNightShadow/firefox-reverse",
+      "MOZ_SOURCE_CHANGESET=6bdae4d270798232a00237b837a4b7794353cdac",
+      "RUSTC=<path>",
+      "CARGO=<path>",
+      "--with-l10n-base=<path>",
+      "--disable-backgroundtasks",
+      "--disable-updater",
+      "--disable-default-browser-agent",
+      "--with-branding=browser/branding/unofficial",
+      "--disable-crashreporter"
+    ]
+  },
+  "toolchain": {
+    "cc": "clang-cl",
+    "ccVersion": "20.1.8",
+    "rustcVersion": "1.95.0"
+  },
+  "host": {
+    "system": "Linux",
+    "release": "6.8.0-147-generic",
+    "machine": "x86_64",
+    "cpus": 10,
+    "memoryBytes": 25145827328,
+    "python": "3.12.3"
+  },
+  "outputs": [
+    {
+      "name": "firefox-reverse-v0.28.0-windows-x86_64.zip",
+      "size": 132709284,
+      "sha256": "10a74a7a6b3c6dfce921b346135ed2e4f527f0e98fd807cc076f13afbd268267"
+    },
+    {
+      "name": "firefox-reverse-v0.28.0-windows-x86_64-installer.exe",
+      "size": 86944273,
+      "sha256": "f624280fbd4b9a2f5e323296a8422397481eca489fabab5b437182c8383f35a4"
+    }
+  ],
+  "recordedAt": "2026-12-27T18:24:59Z"
+}
