@@ -119,6 +119,13 @@ const ICONS = {
       <circle cx="10" cy="18.5" r="1.8" />
     </svg>
   ),
+  // 编辑标题按钮 SVG（轻量铅笔线条，与 close 同尺寸紧凑按钮配套）
+  edit: (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  ),
   // 删除按钮 SVG（轻量 × 号，比文本字符更可控）
   close: (
     <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
@@ -446,6 +453,11 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
   const [threads, setThreads] = useState([]); // 摘要列表
   const [currentId, setCurrentId] = useState(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const renameInputRef = useRef(null);
+  const renameCommittingRef = useRef(false);
+  const renameCancelledRef = useRef(false);
   const [input, setInput] = useState("");
   // 输入框里待发送的图片：[{ key, url, bytes, mime, width, height, sourceWidth, sourceHeight, name }]，和文字一样算草稿
   const [attachments, setAttachments] = useState([]);
@@ -1576,7 +1588,7 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
   }
 
   openThreadRef.current = openThread; // 每渲染更新，供「自动跟随」定时器调用最新闭包
-  uiStateRef.current = { currentId, input, attachments: attachments.length, historyPending: savingHistory || !!pendingFork };
+  uiStateRef.current = { currentId, input, attachments: attachments.length, historyPending: savingHistory || !!pendingFork || !!renamingId };
 
   function pickConversationFile(mode, title, defaultName, callback) {
     try {
@@ -1664,8 +1676,80 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
     });
   }
 
+  function startRenameThread(thread, ev) {
+    if (ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+    }
+    if (!thread?.id || !conversations?.renameThread) return;
+    renameCancelledRef.current = false;
+    renameCommittingRef.current = false;
+    setRenamingId(thread.id);
+    setRenameDraft(thread.title || "");
+    setTimeout(() => {
+      const el = renameInputRef.current;
+      if (el) {
+        el.focus();
+        el.select?.();
+      }
+    }, 0);
+  }
+
+  function cancelRenameThread(ev) {
+    if (ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+    }
+    renameCancelledRef.current = true;
+    setRenamingId(null);
+    setRenameDraft("");
+  }
+
+  async function commitRenameThread(thread) {
+    if (!thread?.id || renamingId !== thread.id) return;
+    if (renameCancelledRef.current) {
+      renameCancelledRef.current = false;
+      return;
+    }
+    if (renameCommittingRef.current) return;
+    const next = String(renameDraft || "").replace(/\s+/g, " ").trim();
+    if (!next || next === thread.title) {
+      setRenamingId(null);
+      setRenameDraft("");
+      return;
+    }
+    renameCommittingRef.current = true;
+    try {
+      await conversations.renameThread(thread.id, next);
+      await refreshThreads();
+    } catch (e) {
+      setError("修改会话标题失败：" + (e?.message || e));
+    } finally {
+      renameCommittingRef.current = false;
+      setRenamingId(prev => (prev === thread.id ? null : prev));
+      setRenameDraft("");
+    }
+  }
+
+  function onRenameKeyDown(thread, ev) {
+    if (ev.key === "Escape") {
+      cancelRenameThread(ev);
+      return;
+    }
+    if (ev.key === "Enter" && !ev.nativeEvent?.isComposing && ev.keyCode !== 229) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      commitRenameThread(thread);
+    }
+  }
+
   async function deleteThread(id, ev) {
     ev.stopPropagation();
+    if (renamingId === id) {
+      renameCancelledRef.current = true;
+      setRenamingId(null);
+      setRenameDraft("");
+    }
     // 删会话不会自动停引擎：运行中的先确认并停掉，否则它会在后台继续操作页面/文件，删除后 UI 也停不了它。
     if (session && session.isRunning && session.isRunning(id)) {
       if (!window.confirm("这个会话的 Agent 还在运行。删除前会先停止它，确定删除吗？")) {
@@ -1710,7 +1794,7 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
           {TITLE}
         </span>
         <span className="agent-panel__actions">
-          <button type="button" onClick={() => setShowHistory(v => !v)} title="历史对话" aria-label="历史对话">{ICONS.history}</button>
+          <button type="button" onClick={() => setShowHistory(v => { if (v) { setRenamingId(null); setRenameDraft(""); } return !v; })} title="历史对话" aria-label="历史对话">{ICONS.history}</button>
           <button type="button" onClick={newChat} title="新对话" aria-label="新对话">{ICONS.plus}</button>
           <button type="button" className="agent-panel__envButton" onClick={onOpenEnvironment} title="环境管理" aria-label="环境管理">
             {ICONS.env}
@@ -1833,25 +1917,59 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
               <button type="button" onClick={importConversation} title="从会话文件导入为新会话：单个会话或全部会话的文件都可以，导入过的不会重复导入">导入</button>
               <button type="button" onClick={exportCurrentThread} disabled={!currentId || busy} title={busy ? "当前任务结束或停止后再导出" : "导出当前会话为 JSON"}>导出</button>
               <button type="button" onClick={exportAllThreads} disabled={busy || threads.length === 0} title={busy ? "当前任务结束或停止后再导出" : "把全部历史会话导出成一个文件，换电脑后用「导入」一次导回"}>全部导出</button>
-              <button type="button" className="agent-history__close" onClick={() => setShowHistory(false)} title="关闭">×</button>
+              <button type="button" className="agent-history__close" onClick={() => { setRenamingId(null); setRenameDraft(""); setShowHistory(false); }} title="关闭">×</button>
             </span>
           </div>
           <div className="agent-history__list">
             {threads.length === 0 && <div className="agent-history__empty">暂无历史</div>}
-            {threads.map(t => (
-              <div
-                key={t.id}
-                className={`agent-history__item ${t.id === currentId ? "is-current" : ""}`}
-                onClick={() => openThread(t.id)}
-                title={t.title}
-              >
-                <div className="agent-history__item-main">
-                  <div className="agent-history__item-title">{t.title}</div>
-                  <div className="agent-history__item-meta">{fmtTime(t.updatedAt)} · {t.count} 条</div>
+            {threads.map(t => {
+              const isRenaming = renamingId === t.id;
+              return (
+                <div
+                  key={t.id}
+                  className={`agent-history__item ${t.id === currentId ? "is-current" : ""} ${isRenaming ? "is-renaming" : ""}`}
+                  onClick={() => { if (!isRenaming) openThread(t.id); }}
+                  title={t.title}
+                >
+                  <div className="agent-history__item-main">
+                    {isRenaming ? (
+                      <input
+                        ref={renameInputRef}
+                        type="text"
+                        className="agent-history__rename-input"
+                        value={renameDraft}
+                        maxLength={120}
+                        aria-label="修改会话标题"
+                        onClick={ev => ev.stopPropagation()}
+                        onChange={ev => setRenameDraft(ev.target.value)}
+                        onKeyDown={ev => onRenameKeyDown(t, ev)}
+                        onBlur={() => commitRenameThread(t)}
+                      />
+                    ) : (
+                      <div
+                        className="agent-history__item-title"
+                        onDoubleClick={ev => startRenameThread(t, ev)}
+                      >
+                        {t.title}
+                      </div>
+                    )}
+                    <div className="agent-history__item-meta">{fmtTime(t.updatedAt)} · {t.count} 条</div>
+                  </div>
+                  {!isRenaming && (
+                    <button
+                      type="button"
+                      className="agent-history__edit"
+                      onClick={ev => startRenameThread(t, ev)}
+                      title="修改标题"
+                      aria-label="修改标题"
+                    >
+                      {ICONS.edit}
+                    </button>
+                  )}
+                  <button type="button" className="agent-history__del" onClick={ev => deleteThread(t.id, ev)} title="删除对话" aria-label="删除对话">{ICONS.close}</button>
                 </div>
-                <button type="button" className="agent-history__del" onClick={ev => deleteThread(t.id, ev)} title="删除对话">{ICONS.close}</button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

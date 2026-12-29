@@ -170,8 +170,20 @@ const list = await s.listThreads();
 ok(list[0].id === t2.id, "最近更新的线程排在前");
 ok(list.find(t => t.id === t1.id).count === 2, "摘要带消息计数");
 
-await s.renameThread(t1.id, "RC4 入口分析");
-ok((await s.getThread(t1.id)).title === "RC4 入口分析", "renameThread 生效");
+const renamed = await s.renameThread(t1.id, "  RC4   入口分析  ");
+ok(renamed?.title === "RC4 入口分析" && (await s.getThread(t1.id)).title === "RC4 入口分析", "renameThread 生效并规整空白");
+ok((await s.renameThread("nonexistent-id", "随便")) === null, "renameThread 目标不存在返回 null");
+{
+  const beforeFailTitle = (await s.getThread(t1.id)).title;
+  const beforeFailTs = (await s.getThread(t1.id)).updatedAt;
+  const savedFn = s._save.bind(s);
+  s._save = async () => { throw new Error("rename disk failure"); };
+  let renameFailed = false;
+  try { await s.renameThread(t1.id, "不应残留的新标题"); } catch { renameFailed = true; }
+  s._save = savedFn;
+  const afterFail = await s.getThread(t1.id);
+  ok(renameFailed && afterFail.title === beforeFailTitle && afterFail.updatedAt === beforeFailTs, "renameThread 写盘失败回滚标题与时间戳");
+}
 
 await s.deleteThread(t2.id);
 ok((await s.listThreads()).length === 3, "deleteThread 仅删除目标线程，导入和长会话仍保留");

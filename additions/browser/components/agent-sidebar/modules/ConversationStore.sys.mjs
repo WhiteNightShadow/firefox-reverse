@@ -580,11 +580,21 @@ export class ConversationStore {
   async renameThread(id, title) {
     const d = await this._load();
     const t = d.threads.find(x => x.id === id);
-    if (t) {
-      t.title = cleanTitle(title);
-      t.updatedAt = nextTs();
-      await this._save();
+    if (!t) {
+      return null;
     }
+    const previousTitle = t.title;
+    const previousUpdate = t.updatedAt;
+    t.title = cleanTitle(title);
+    t.updatedAt = nextTs();
+    try {
+      await this._save();
+    } catch (error) {
+      t.title = previousTitle;
+      t.updatedAt = previousUpdate;
+      throw error;
+    }
+    return t;
   }
 
   async deleteThread(id) {

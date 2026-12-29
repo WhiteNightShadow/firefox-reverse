@@ -277,6 +277,44 @@ try {
   assert.equal(document.querySelector(".agent-ws__path").textContent, "打开目录");
   assert.equal((await chats.getThread(shared.id)).workspace, files, "分支留空不影响来源目录");
 
+  // 历史对话内联修改标题（#44）：点击「修改标题」不关闭抽屉、不误切当前会话；Enter 提交持久化，Escape 取消不落盘，未改动失焦不刷排序。
+  await historyButton("历史对话");
+  const targetRow = [...document.querySelectorAll(".agent-history__item")].find(el => el.title === source.title);
+  assert(targetRow, "历史抽屉里能找到原会话行");
+  await click(targetRow.querySelector(".agent-history__edit"));
+  assert(document.querySelector(".agent-history"), "点修改标题不会关闭历史抽屉");
+  const renameInput = document.querySelector(".agent-history__rename-input");
+  assert(renameInput && renameInput.value === source.title, "进入内联标题输入框并预填原标题");
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(renameInput, "  周末出行计划（已改名）  ");
+  renameInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await sleep(30);
+  renameInput.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await sleep(120);
+  assert(!document.querySelector(".agent-history__rename-input"), "回车后退出编辑态");
+  assert.equal((await chats.getThread(source.id)).title, "周末出行计划（已改名）", "新标题持久化进 ConversationStore");
+  assert([...document.querySelectorAll(".agent-history__item")].some(el => el.title === "周末出行计划（已改名）"), "历史列表实时刷新为新标题");
+
+  // Escape 取消修改：保留现有标题
+  const renamedRow = [...document.querySelectorAll(".agent-history__item")].find(el => el.title === "周末出行计划（已改名）");
+  await click(renamedRow.querySelector(".agent-history__edit"));
+  const escInput = document.querySelector(".agent-history__rename-input");
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(escInput, "临时草稿不保存");
+  escInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await sleep(30);
+  escInput.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await sleep(80);
+  assert(!document.querySelector(".agent-history__rename-input"), "Escape 退出编辑态");
+  assert.equal((await chats.getThread(source.id)).title, "周末出行计划（已改名）", "Escape 取消后原标题不变");
+
+  // 未改动直接失焦：不更新 updatedAt 排序
+  const tsBeforeNoop = (await chats.getThread(source.id)).updatedAt;
+  const noopRow = [...document.querySelectorAll(".agent-history__item")].find(el => el.title === "周末出行计划（已改名）");
+  await click(noopRow.querySelector(".agent-history__edit"));
+  const noopInput = document.querySelector(".agent-history__rename-input");
+  noopInput.dispatchEvent(new window.FocusEvent("blur", { bubbles: true }));
+  await sleep(80);
+  assert.equal((await chats.getThread(source.id)).updatedAt, tsBeforeNoop, "标题未变失焦不刷新 updatedAt");
+
   console.log("history transfer selftest: all passed");
 } finally {
   if (root) {

@@ -244,13 +244,28 @@ body {
   font-weight: 500;
 }
 
+.agent-history__rename-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 0.9em;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--in-content-primary-button-background, Highlight);
+  background: var(--in-content-page-background, Canvas);
+  color: inherit;
+  outline: none;
+}
+
 .agent-history__item-meta {
   font-size: 0.75em;
   color: var(--in-content-deemphasized-text, GrayText);
   margin-top: 1px;
 }
 
-/* 删除按钮：平时隐藏，行 hover 时显现；圆形，hover 红色 */
+/* 编辑标题与删除按钮：平时隐藏，行 hover / 聚焦 / 编辑中显现 */
+.agent-history__edit,
 .agent-history__del {
   display: inline-flex;
   align-items: center;
@@ -266,8 +281,16 @@ body {
   opacity: 0;
   transition: opacity 0.15s, background 0.12s, color 0.12s;
 }
-.agent-history__item:hover .agent-history__del {
+.agent-history__item:hover .agent-history__edit,
+.agent-history__item:hover .agent-history__del,
+.agent-history__item:focus-within .agent-history__edit,
+.agent-history__item:focus-within .agent-history__del,
+.agent-history__item.is-renaming .agent-history__del {
   opacity: 1;
+}
+.agent-history__edit:hover {
+  background: rgba(0, 96, 223, 0.14);
+  color: var(--in-content-primary-button-background, Highlight);
 }
 .agent-history__del:hover {
   background: rgba(215, 0, 34, 0.14);
