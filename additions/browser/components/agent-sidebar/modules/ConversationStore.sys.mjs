@@ -585,13 +585,19 @@ export class ConversationStore {
     }
     const previousTitle = t.title;
     const previousUpdate = t.updatedAt;
-    t.title = cleanTitle(title);
-    t.updatedAt = nextTs();
+    const nextTitle = cleanTitle(title);
+    const updatedAt = nextTs();
+    t.title = nextTitle;
+    t.updatedAt = updatedAt;
     try {
       await this._save();
     } catch (error) {
-      t.title = previousTitle;
-      t.updatedAt = previousUpdate;
+      if (t.title === nextTitle) {
+        t.title = previousTitle;
+      }
+      if (t.updatedAt === updatedAt) {
+        t.updatedAt = previousUpdate;
+      }
       throw error;
     }
     return t;

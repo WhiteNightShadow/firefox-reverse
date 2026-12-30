@@ -455,9 +455,13 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
   const [showHistory, setShowHistory] = useState(false);
   const [renamingId, setRenamingId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [renameSavingCount, setRenameSavingCount] = useState(0);
   const renameInputRef = useRef(null);
-  const renameCommittingRef = useRef(false);
-  const renameCancelledRef = useRef(false);
+  const renameTokenSeqRef = useRef(0);
+  const renameSessionRef = useRef(null);
+  const suppressRowOpenIdRef = useRef(null);
+  const editButtonRefs = useRef(new Map());
+  const pendingFocusEditIdRef = useRef(null);
   const [input, setInput] = useState("");
   // 输入框里待发送的图片：[{ key, url, bytes, mime, width, height, sourceWidth, sourceHeight, name }]，和文字一样算草稿
   const [attachments, setAttachments] = useState([]);
@@ -1588,7 +1592,39 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
   }
 
   openThreadRef.current = openThread; // 每渲染更新，供「自动跟随」定时器调用最新闭包
-  uiStateRef.current = { currentId, input, attachments: attachments.length, historyPending: savingHistory || !!pendingFork || !!renamingId };
+  uiStateRef.current = {
+    currentId,
+    input,
+    attachments: attachments.length,
+    historyPending: savingHistory || !!pendingFork || !!renamingId || renameSavingCount > 0,
+  };
+
+  useEffect(() => {
+    if (!showHistory) {
+      if (renameSessionRef.current) {
+        renameSessionRef.current.status = "done";
+        renameSessionRef.current = null;
+      }
+      suppressRowOpenIdRef.current = null;
+      pendingFocusEditIdRef.current = null;
+      setRenamingId(null);
+      setRenameDraft("");
+    } else {
+      void refreshThreads();
+    }
+  }, [showHistory, refreshThreads]);
+
+  useEffect(() => {
+    if (renamingId !== null) return;
+    const targetId = pendingFocusEditIdRef.current;
+    if (!targetId) return;
+    pendingFocusEditIdRef.current = null;
+    if (!showHistory) return;
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (!active || active === document.body || active === document.documentElement) {
+      editButtonRefs.current.get(targetId)?.focus?.();
+    }
+  }, [renamingId, showHistory, threads]);
 
   function pickConversationFile(mode, title, defaultName, callback) {
     try {
@@ -1676,17 +1712,47 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
     });
   }
 
+  async function persistRename(threadId, originalTitle, rawDraft) {
+    const next = String(rawDraft || "").replace(/\s+/g, " ").trim();
+    if (!threadId || !next || next === originalTitle || !conversations?.renameThread) {
+      return;
+    }
+    setRenameSavingCount(c => c + 1);
+    try {
+      await conversations.renameThread(threadId, next);
+      await refreshThreads();
+    } catch (e) {
+      setError("修改会话标题失败：" + (e?.message || e));
+    } finally {
+      setRenameSavingCount(c => Math.max(0, c - 1));
+    }
+  }
+
   function startRenameThread(thread, ev) {
     if (ev) {
       ev.stopPropagation();
       ev.preventDefault();
     }
     if (!thread?.id || !conversations?.renameThread) return;
-    renameCancelledRef.current = false;
-    renameCommittingRef.current = false;
+    const prev = renameSessionRef.current;
+    if (prev && prev.status === "editing") {
+      if (prev.threadId === thread.id) return;
+      prev.status = "done";
+      void persistRename(prev.threadId, prev.originalTitle, prev.draft);
+    }
+    const token = ++renameTokenSeqRef.current;
+    const initial = thread.title || "";
+    renameSessionRef.current = {
+      token,
+      threadId: thread.id,
+      originalTitle: initial,
+      draft: initial,
+      status: "editing",
+    };
     setRenamingId(thread.id);
-    setRenameDraft(thread.title || "");
+    setRenameDraft(initial);
     setTimeout(() => {
+      if (renameSessionRef.current?.token !== token) return;
       const el = renameInputRef.current;
       if (el) {
         el.focus();
@@ -1695,67 +1761,76 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
     }, 0);
   }
 
-  function cancelRenameThread(ev) {
+  function updateRenameDraft(token, value) {
+    if (renameSessionRef.current?.token === token) {
+      renameSessionRef.current.draft = value;
+    }
+    setRenameDraft(value);
+  }
+
+  function cancelRenameThread(token, ev, { restoreFocus = false } = {}) {
     if (ev) {
       ev.stopPropagation();
       ev.preventDefault();
     }
-    renameCancelledRef.current = true;
-    setRenamingId(null);
+    const cur = renameSessionRef.current;
+    if (!cur || cur.token !== token) return;
+    cur.status = "done";
+    renameSessionRef.current = null;
+    if (restoreFocus) {
+      suppressRowOpenIdRef.current = null;
+      pendingFocusEditIdRef.current = cur.threadId;
+    }
+    setRenamingId(prev => (prev === cur.threadId ? null : prev));
     setRenameDraft("");
   }
 
-  async function commitRenameThread(thread) {
-    if (!thread?.id || renamingId !== thread.id) return;
-    if (renameCancelledRef.current) {
-      renameCancelledRef.current = false;
-      return;
+  async function commitRenameThread(token, { restoreFocus = false } = {}) {
+    const cur = renameSessionRef.current;
+    if (!cur || cur.token !== token || cur.status !== "editing") return;
+    cur.status = "done";
+    renameSessionRef.current = null;
+    if (restoreFocus) {
+      suppressRowOpenIdRef.current = null;
+      pendingFocusEditIdRef.current = cur.threadId;
     }
-    if (renameCommittingRef.current) return;
-    const next = String(renameDraft || "").replace(/\s+/g, " ").trim();
-    if (!next || next === thread.title) {
-      setRenamingId(null);
-      setRenameDraft("");
-      return;
-    }
-    renameCommittingRef.current = true;
-    try {
-      await conversations.renameThread(thread.id, next);
-      await refreshThreads();
-    } catch (e) {
-      setError("修改会话标题失败：" + (e?.message || e));
-    } finally {
-      renameCommittingRef.current = false;
-      setRenamingId(prev => (prev === thread.id ? null : prev));
-      setRenameDraft("");
-    }
+    setRenamingId(prev => (prev === cur.threadId ? null : prev));
+    setRenameDraft(prev => (renameSessionRef.current ? prev : ""));
+    await persistRename(cur.threadId, cur.originalTitle, cur.draft);
   }
 
-  function onRenameKeyDown(thread, ev) {
+  function onRenameKeyDown(token, ev) {
     if (ev.key === "Escape") {
-      cancelRenameThread(ev);
+      cancelRenameThread(token, ev, { restoreFocus: true });
       return;
     }
     if (ev.key === "Enter" && !ev.nativeEvent?.isComposing && ev.keyCode !== 229) {
       ev.preventDefault();
       ev.stopPropagation();
-      commitRenameThread(thread);
+      void commitRenameThread(token, { restoreFocus: true });
     }
   }
 
   async function deleteThread(id, ev) {
     ev.stopPropagation();
-    if (renamingId === id) {
-      renameCancelledRef.current = true;
-      setRenamingId(null);
-      setRenameDraft("");
-    }
     // 删会话不会自动停引擎：运行中的先确认并停掉，否则它会在后台继续操作页面/文件，删除后 UI 也停不了它。
     if (session && session.isRunning && session.isRunning(id)) {
       if (!window.confirm("这个会话的 Agent 还在运行。删除前会先停止它，确定删除吗？")) {
         return;
       }
       session.stop(id);
+    }
+    const activeRename = renameSessionRef.current;
+    if (activeRename?.status === "editing") {
+      if (activeRename.threadId === id) {
+        activeRename.status = "done";
+        renameSessionRef.current = null;
+        suppressRowOpenIdRef.current = null;
+        setRenamingId(null);
+        setRenameDraft("");
+      } else {
+        await commitRenameThread(activeRename.token);
+      }
     }
     session?.clearQueuedMessages?.(id);
     if (pendingFork?.threadId === id) {
@@ -1794,7 +1869,7 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
           {TITLE}
         </span>
         <span className="agent-panel__actions">
-          <button type="button" onClick={() => setShowHistory(v => { if (v) { setRenamingId(null); setRenameDraft(""); } return !v; })} title="历史对话" aria-label="历史对话">{ICONS.history}</button>
+          <button type="button" onClick={() => setShowHistory(v => !v)} title="历史对话" aria-label="历史对话">{ICONS.history}</button>
           <button type="button" onClick={newChat} title="新对话" aria-label="新对话">{ICONS.plus}</button>
           <button type="button" className="agent-panel__envButton" onClick={onOpenEnvironment} title="环境管理" aria-label="环境管理">
             {ICONS.env}
@@ -1917,19 +1992,29 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
               <button type="button" onClick={importConversation} title="从会话文件导入为新会话：单个会话或全部会话的文件都可以，导入过的不会重复导入">导入</button>
               <button type="button" onClick={exportCurrentThread} disabled={!currentId || busy} title={busy ? "当前任务结束或停止后再导出" : "导出当前会话为 JSON"}>导出</button>
               <button type="button" onClick={exportAllThreads} disabled={busy || threads.length === 0} title={busy ? "当前任务结束或停止后再导出" : "把全部历史会话导出成一个文件，换电脑后用「导入」一次导回"}>全部导出</button>
-              <button type="button" className="agent-history__close" onClick={() => { setRenamingId(null); setRenameDraft(""); setShowHistory(false); }} title="关闭">×</button>
+              <button type="button" className="agent-history__close" onClick={() => setShowHistory(false)} title="关闭">×</button>
             </span>
           </div>
           <div className="agent-history__list">
             {threads.length === 0 && <div className="agent-history__empty">暂无历史</div>}
             {threads.map(t => {
               const isRenaming = renamingId === t.id;
+              const activeToken = isRenaming ? renameSessionRef.current?.token : null;
               return (
                 <div
                   key={t.id}
                   className={`agent-history__item ${t.id === currentId ? "is-current" : ""} ${isRenaming ? "is-renaming" : ""}`}
-                  onClick={() => { if (!isRenaming) openThread(t.id); }}
-                  title={t.title}
+                  onMouseDownCapture={() => {
+                    suppressRowOpenIdRef.current = renamingId === t.id ? t.id : null;
+                  }}
+                  onClick={() => {
+                    if (suppressRowOpenIdRef.current === t.id) {
+                      suppressRowOpenIdRef.current = null;
+                      return;
+                    }
+                    if (!isRenaming) openThread(t.id);
+                  }}
+                  title={isRenaming ? undefined : t.title}
                 >
                   <div className="agent-history__item-main">
                     {isRenaming ? (
@@ -1941,24 +2026,24 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
                         maxLength={120}
                         aria-label="修改会话标题"
                         onClick={ev => ev.stopPropagation()}
-                        onChange={ev => setRenameDraft(ev.target.value)}
-                        onKeyDown={ev => onRenameKeyDown(t, ev)}
-                        onBlur={() => commitRenameThread(t)}
+                        onChange={ev => updateRenameDraft(activeToken, ev.target.value)}
+                        onKeyDown={ev => onRenameKeyDown(activeToken, ev)}
+                        onBlur={() => { void commitRenameThread(activeToken); }}
                       />
                     ) : (
-                      <div
-                        className="agent-history__item-title"
-                        onDoubleClick={ev => startRenameThread(t, ev)}
-                      >
-                        {t.title}
-                      </div>
+                      <div className="agent-history__item-title">{t.title}</div>
                     )}
                     <div className="agent-history__item-meta">{fmtTime(t.updatedAt)} · {t.count} 条</div>
                   </div>
                   {!isRenaming && (
                     <button
+                      ref={el => {
+                        if (el) editButtonRefs.current.set(t.id, el);
+                        else editButtonRefs.current.delete(t.id);
+                      }}
                       type="button"
                       className="agent-history__edit"
+                      onMouseDown={ev => ev.preventDefault()}
                       onClick={ev => startRenameThread(t, ev)}
                       title="修改标题"
                       aria-label="修改标题"
@@ -1966,7 +2051,16 @@ export default function AgentPanel({ buildClient, conversations, store, router, 
                       {ICONS.edit}
                     </button>
                   )}
-                  <button type="button" className="agent-history__del" onClick={ev => deleteThread(t.id, ev)} title="删除对话" aria-label="删除对话">{ICONS.close}</button>
+                  <button
+                    type="button"
+                    className="agent-history__del"
+                    onMouseDown={ev => ev.preventDefault()}
+                    onClick={ev => deleteThread(t.id, ev)}
+                    title="删除对话"
+                    aria-label="删除对话"
+                  >
+                    {ICONS.close}
+                  </button>
                 </div>
               );
             })}

@@ -306,14 +306,82 @@ try {
   assert(!document.querySelector(".agent-history__rename-input"), "Escape 退出编辑态");
   assert.equal((await chats.getThread(source.id)).title, "周末出行计划（已改名）", "Escape 取消后原标题不变");
 
-  // 未改动直接失焦：不更新 updatedAt 排序
+  // 未改动直接失焦：不更新 updatedAt 排序；点击同行空白收起输入框也不会误触发 openThread 关闭抽屉
   const tsBeforeNoop = (await chats.getThread(source.id)).updatedAt;
   const noopRow = [...document.querySelectorAll(".agent-history__item")].find(el => el.title === "周末出行计划（已改名）");
   await click(noopRow.querySelector(".agent-history__edit"));
   const noopInput = document.querySelector(".agent-history__rename-input");
-  noopInput.dispatchEvent(new window.FocusEvent("blur", { bubbles: true }));
+  const noopMeta = noopRow.querySelector(".agent-history__item-meta");
+  noopMeta.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+  noopInput.blur();
+  await sleep(60);
+  noopMeta.dispatchEvent(new window.MouseEvent("mouseup", { bubbles: true }));
+  noopMeta.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   await sleep(80);
+  assert(document.querySelector(".agent-history"), "点击同行非输入区域收起编辑框不会误打开会话关抽屉");
   assert.equal((await chats.getThread(source.id)).updatedAt, tsBeforeNoop, "标题未变失焦不刷新 updatedAt");
+
+  // 跨行编辑切换竞态保护：编辑 Row A（慢速保存）时点 Row B 的「修改标题」，Row A 后台落盘且绝不清空 Row B 的新草稿
+  const allRows = [...document.querySelectorAll(".agent-history__item")];
+  assert(allRows.length >= 2, "至少有两条历史会话供跨行切换测试");
+  const rowA = allRows[0];
+  const rowB = allRows[1];
+  const rowBInitialTitle = rowB.title;
+  const realRename = chats.renameThread.bind(chats);
+  chats.renameThread = async (id, title) => {
+    await sleep(90);
+    return realRename(id, title);
+  };
+  try {
+    await click(rowA.querySelector(".agent-history__edit"));
+    const inputA = document.querySelector(".agent-history__rename-input");
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(inputA, "跨行异步保存标题A");
+    inputA.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await sleep(20);
+    const editBtnB = rowB.querySelector(".agent-history__edit");
+    const mdPrevented = !editBtnB.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    assert(mdPrevented, "修改标题按钮 mousedown 阻止默认失焦重排");
+    await click(editBtnB);
+    const inputB = document.querySelector(".agent-history__rename-input");
+    assert.equal(inputB.value, rowBInitialTitle, "立即切换到 Row B 编辑框");
+    await sleep(160);
+    assert.equal(document.querySelector(".agent-history__rename-input")?.value, rowBInitialTitle, "Row A 后台收尾不清空 Row B 的输入草稿");
+    assert([...document.querySelectorAll(".agent-history__item")].some(el => el.title === "跨行异步保存标题A") || (await chats.listThreads()).some(t => t.title === "跨行异步保存标题A"), "Row A 的修改在后台正常持久化");
+    document.querySelector(".agent-history__rename-input").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await sleep(60);
+  } finally {
+    chats.renameThread = realRename;
+  }
+
+  // 编辑运行中会话时点击同行「删除对话」但取消 confirm：不得提前触发 onBlur 偷存未确认草稿
+  await mount(chats);
+  await historyButton("历史对话");
+  const runningTarget = (await chats.listThreads())[0];
+  const titleBeforeCancelDel = runningTarget.title;
+  const origIsRunning = session.isRunning;
+  const origConfirm = window.confirm;
+  session.isRunning = id => id === runningTarget.id;
+  window.confirm = () => false;
+  try {
+    const runRow = [...document.querySelectorAll(".agent-history__item")].find(el => el.title === titleBeforeCancelDel);
+    await click(runRow.querySelector(".agent-history__edit"));
+    const runInput = document.querySelector(".agent-history__rename-input");
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(runInput, "不应被偷存的草稿");
+    runInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await sleep(20);
+    const delBtn = runRow.querySelector(".agent-history__del");
+    const delMdPrevented = !delBtn.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    assert(delMdPrevented, "编辑态同行删除按钮 mousedown 阻止提前 blur");
+    await click(delBtn);
+    assert.equal((await chats.getThread(runningTarget.id)).title, titleBeforeCancelDel, "取消删除确认后未确认草稿未写入 Store");
+    assert(document.querySelector(".agent-history__rename-input"), "取消删除后仍保持原编辑态");
+    document.querySelector(".agent-history__rename-input").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await sleep(60);
+    assert.equal(document.activeElement?.getAttribute("title"), "修改标题", "按 Escape 退出编辑后键盘焦点恢复至该行修改标题按钮");
+  } finally {
+    session.isRunning = origIsRunning;
+    window.confirm = origConfirm;
+  }
 
   console.log("history transfer selftest: all passed");
 } finally {

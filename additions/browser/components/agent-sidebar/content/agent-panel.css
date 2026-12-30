@@ -219,6 +219,9 @@ body {
 .agent-history__item.is-current {
   background: var(--in-content-box-info-background, rgba(0,96,223,0.10));
 }
+.agent-history__item.is-renaming {
+  cursor: default;
+}
 /* 当前项左侧蓝色竖条 */
 .agent-history__item.is-current::before {
   content: "";
@@ -288,11 +291,11 @@ body {
 .agent-history__item.is-renaming .agent-history__del {
   opacity: 1;
 }
-.agent-history__edit:hover {
+.agent-history__edit:is(:hover, :focus-visible) {
   background: rgba(0, 96, 223, 0.14);
   color: var(--in-content-primary-button-background, Highlight);
 }
-.agent-history__del:hover {
+.agent-history__del:is(:hover, :focus-visible) {
   background: rgba(215, 0, 34, 0.14);
   color: #d70022;
 }
